@@ -1,0 +1,67 @@
+# Run from the repo root:  docker compose -f infra/docker-compose.yml up
+#
+# Services:
+#   postgres  - sessions, LangGraph checkpoints, long-term memory store (pgvector)
+#   ollama    - local LLM + embedding models (GPU; see note below for CPU fallback)
+#   server    - the n-otario FastAPI assistant
+#
+# GPU note: the ollama service requests the NVIDIA GPU via the `deploy:` block under
+# `ollama`. This needs the host's `nvidia-container-toolkit`. Three cases:
+#   - Have the toolkit:        leave this as-is, the GPU is used.
+#   - Want the GPU but missing the toolkit:  see "GPU setup (Arch)" in the README.
+#   - Don't want the GPU:      delete the `deploy:` block under `ollama` (runs on CPU).
+
+name: n-otario
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-notario}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-notario}
+      POSTGRES_DB: ${POSTGRES_DB:-notario}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-notario}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+
+  server:
+    build:
+      context: ..
+      dockerfile: infra/server.Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_started
+    environment:
+      NOTARIO_DATABASE_URL: postgresql://${POSTGRES_USER:-notario}:${POSTGRES_PASSWORD:-notario}@postgres:5432/${POSTGRES_DB:-notario}
+      NOTARIO_OLLAMA_BASE_URL: http://ollama:11434
+      NOTARIO_LLM_MODEL: ${NOTARIO_LLM_MODEL:-qwen2.5:7b-instruct}
+      NOTARIO_CHECKPOINTER: postgres
+    ports:
+      - "8000:8000"
+
+volumes:
+  pgdata:
+  ollama:

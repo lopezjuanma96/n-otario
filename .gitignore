@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# uv
+uv.lock.bak
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+
+# Data / models / runtime
+data/
+*.sqlite
+*.db
+
+# Node / Tauri (later milestones)
+node_modules/
+apps/desktop/src-tauri/target/
+apps/extension/dist/

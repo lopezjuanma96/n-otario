@@ -1,0 +1,36 @@
+"""Server configuration, loaded from environment (prefix ``NOTARIO_``) or .env."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+DEFAULT_SYSTEM_PROMPT = (
+    "You are n-otario, a concise and practical personal assistant. "
+    "Help the user capture notes, ideas, and tasks. When a tool is relevant "
+    "(e.g. saving a note or checking the time), use it. Keep replies short and "
+    "to the point."
+)
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="NOTARIO_", env_file=".env", extra="ignore")
+
+    database_url: str = "postgresql://notario:notario@localhost:5432/notario"
+    ollama_base_url: str = "http://localhost:11434"
+    llm_model: str = "qwen2.5:7b-instruct"
+
+    # "postgres" persists threads/memory; "memory" is ephemeral (tests, quick runs).
+    checkpointer: Literal["postgres", "memory"] = "postgres"
+
+    host: str = "0.0.0.0"
+    port: int = 8000
+
+    system_prompt: str = DEFAULT_SYSTEM_PROMPT
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()
