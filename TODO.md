@@ -52,8 +52,9 @@ solo personal project, adjust freely).
 ### ⬜ M2 — Memory & recall (target: ~Aug 2026) — CURRENT
 - [x] pgvector store + local embeddings via Ollama (`nomic-embed-text`) (done: Aug 4 2026)
 - [x] Semantic long-term memory (user facts/prefs) read+write nodes (done: Aug 5 2026)
-- [ ] Background conversation summarizer → summaries written to the store — NEXT
-- [ ] `search_past_conversations` episodic tool
+- [x] Conversation summarizer → summaries written to the store (done: Aug 5 2026; in-graph
+  every N turns, on the utility model — see notes)
+- [ ] `search_past_conversations` episodic tool — NEXT (reads the `summaries` namespace)
 - [x] Tests for write/recall (foundation round-trip; recall/memorize units; cross-conversation
   recall integration test — all offline) (done: Aug 5 2026)
 - Comment: LangGraph's store works alongside the checkpointer; namespace memories per user.
@@ -67,10 +68,20 @@ solo personal project, adjust freely).
   only when a `store` is passed (`store=None` = the plain M1 loop). `ws.py` now filters the
   token stream to the `agent` node so the memorize extraction call doesn't leak to the client.
   Single-user for now (`settings.user_id="default"`); multi-user namespacing is later.
-- **Write-node cost (revisit).** `memorize` runs a second LLM generation every turn, and it's
-  in-graph so `assistant.done` waits on it. Fine on the fast RTX 3070 Ti, but on the 8 GB
-  budget consider: extract every N turns, use a smaller/faster extractor model, or move it
-  off the hot path (ties into the M2.3 "background" summarizer work).
+- Utility model (Aug 5): `build_utility_model` + `NOTARIO_UTILITY_MODEL` — a small/fast model
+  for the background text jobs (`memorize` extraction, summarization), no tool-calling needed.
+  Defaults to the chat model; **step 3 = flip to `gemma3:1b`** (pull it, set the env var) and
+  evaluate memorize + summarizer quality together, falling back to qwen if weak. Can also try
+  `gemma3:270m` on `memorize` (the more forgiving task).
+- Summarizer (Aug 5): `make_summarize_node` (`graphs/memory_nodes.py`) — every
+  `NOTARIO_SUMMARY_INTERVAL` user turns it summarizes the conversation and **upserts one summary
+  per conversation** (keyed by `thread_id`) into a separate `("summaries", user_id)` namespace,
+  which the M2.4 episodic tool will read. In-graph after `memorize` (off-interval turns are a
+  no-op). Runs on the utility model. Validated offline; **live check on qwen still pending**.
+- **Hot-path cost (revisit).** `memorize` runs every turn and `summarize` every N turns, both
+  in-graph, so `assistant.done` waits on them. Fine on the fast RTX 3070 Ti; on the 8 GB budget
+  the planned follow-up is to move *both* off the hot path (detached background task) — the node
+  bodies stay as-is, only the trigger wiring changes.
 
 ### ⬜ M3 — Tools & MCP (target: ~Jul 2026)
 - [ ] `langchain-mcp-adapters`; config-driven MCP registry (yaml/env)
@@ -110,10 +121,9 @@ Things to decide or tidy eventually — none block progress. Add to this list fr
 - **Model choice.** Only `qwen2.5:7b-instruct` tried so far — picked because it was first,
   not a preference; runs fast. Compare `llama3.1:8b` (and others) for tool-calling and
   reasoning quality on the 8 GB budget before settling on a default.
-- **pre-commit hooks not active.** `.pre-commit-config.yaml` exists but the git hook isn't
-  installed, and `pre-commit` isn't in the dev deps. To use it: add `pre-commit` to the dev
-  group, then run `uv run pre-commit install` once (writes `.git/hooks/pre-commit`, so
-  ruff etc. run on every commit). Or drop the config if we don't want it.
+- ~~**pre-commit hooks not active.**~~ Done (Aug 5): `pre-commit` is in the dev group and the
+  hook is installed (`uv run pre-commit install`). Runs ruff + ruff-format + whitespace/eof/yaml/
+  large-file checks on every commit. Fresh clones still need to run `uv run pre-commit install` once.
 - **Test deprecation warning.** `StarletteDeprecationWarning: Using httpx with
   starlette.testclient is deprecated; install httpx2 instead` — from the test client, not
   our code. Cosmetic; tests pass. Revisit once httpx2/starlette settle. Low priority.
@@ -126,7 +136,7 @@ Things to decide or tidy eventually — none block progress. Add to this list fr
 - **CI.** Not set up. The offline suite (ruff + pytest, no GPU/model/DB) is CI-friendly —
   a GitHub Actions workflow could run it (and optionally `docker build`) on push/PR. CI
   validates the *code*; it's independent of the app running locally. Deferred to ~M7.
-- I found this new Memory thing: https://github.com/TencentCloud/TencentDB-Agent-Memory. It is apparently designed to work with coding assistants, I might try it out with an isolated Claude Code install to check how it works and if it's worth adding here.
+- I found this new Memory solution: https://github.com/TencentCloud/TencentDB-Agent-Memory. It is apparently designed to work with coding assistants, I might try it out with an isolated Claude Code install to check how it works and if it's worth adding here, or at least extracting some contents like how tasks are also memory related objects and memories are attached to tasks and sometimes subagents (we don't have subagents in this though)
 
 ## How to verify / run
 

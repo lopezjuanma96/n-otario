@@ -18,11 +18,13 @@ from collections.abc import Sequence
 from uuid import uuid4
 
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph import MessagesState
 from langgraph.store.base import BaseStore
 
 MEMORY_NAMESPACE = "memories"
+SUMMARY_NAMESPACE = "summaries"
 
 _EXTRACT_PROMPT = (
     "You maintain long-term memory for a personal assistant. From the user's "
@@ -36,13 +38,45 @@ _EXTRACT_PROMPT = (
 )
 
 
+_SUMMARY_PROMPT = (
+    "Summarize the following conversation between a user and their assistant into a "
+    "concise paragraph capturing the main topics, any decisions or outcomes, and any "
+    "open threads. Write it so it is useful weeks later as a record of what this "
+    "conversation was about. Do not invent anything that was not discussed."
+)
+
+
+def _message_text(message: BaseMessage) -> str:
+    content = message.content
+    return content if isinstance(content, str) else str(content)
+
+
 def _last_user_text(messages: Sequence[BaseMessage]) -> str:
     """Content of the most recent human message, or '' if there is none."""
     for message in reversed(messages):
         if isinstance(message, HumanMessage):
-            content = message.content
-            return content if isinstance(content, str) else str(content)
+            return _message_text(message)
     return ""
+
+
+def _count_user_turns(messages: Sequence[BaseMessage]) -> int:
+    return sum(1 for message in messages if isinstance(message, HumanMessage))
+
+
+def _render_conversation(messages: Sequence[BaseMessage]) -> str:
+    """Render the dialogue as plain 'User:/Assistant:' lines for summarization."""
+    lines: list[str] = []
+    for message in messages:
+        if isinstance(message, HumanMessage):
+            role = "User"
+        elif isinstance(message, AIMessage):
+            role = "Assistant"
+        else:  # system / tool messages are not part of the dialogue
+            continue
+        text = _message_text(message).strip()
+        if text:
+            lines.append(f"{role}: {text}")
+    return "\n".join(lines)
 
 
 def _parse_facts(text: str) -> list[str]:
@@ -92,3 +126,35 @@ def make_memorize_node(store: BaseStore, model: BaseChatModel, user_id: str):
         return {}
 
     return memorize
+
+
+def make_summarize_node(store: BaseStore, model: BaseChatModel, user_id: str, interval: int):
+    """Build the post-agent node that summarizes the conversation every ``interval``
+    user turns and upserts one summary per conversation (keyed by ``thread_id``).
+
+    Stored under a separate ``summaries`` namespace — the episodic search tool (M2.4)
+    reads it. On off-interval turns the node is a no-op (no model call).
+    """
+    namespace = (SUMMARY_NAMESPACE, user_id)
+
+    async def summarize(state: MessagesState, config: RunnableConfig) -> dict:
+        messages = state["messages"]
+        turns = _count_user_turns(messages)
+        if turns == 0 or turns % interval != 0:
+            return {}
+        conversation = _render_conversation(messages)
+        if not conversation:
+            return {}
+        response = await model.ainvoke(
+            [SystemMessage(content=_SUMMARY_PROMPT), HumanMessage(content=conversation)]
+        )
+        summary = (
+            response.content if isinstance(response.content, str) else str(response.content)
+        ).strip()
+        if not summary:
+            return {}
+        thread_id = str((config.get("configurable") or {}).get("thread_id", "unknown"))
+        await store.aput(namespace, thread_id, {"text": summary, "session_id": thread_id})
+        return {}
+
+    return summarize

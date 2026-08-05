@@ -14,7 +14,7 @@ from loguru import logger
 
 from .graphs import build_assistant_graph
 from .memory import open_checkpointer, open_store
-from .models import build_chat_model, build_embeddings
+from .models import build_chat_model, build_embeddings, build_utility_model
 from .settings import get_settings
 from .tools import build_tools
 from .ws import handle_connection
@@ -29,6 +29,7 @@ async def lifespan(app: FastAPI):
         settings.store,
     )
     model = build_chat_model(settings)
+    utility_model = build_utility_model(settings)
     embeddings = build_embeddings(settings)
     tools = build_tools(settings)
     async with (
@@ -42,8 +43,10 @@ async def lifespan(app: FastAPI):
             system_prompt=settings.system_prompt,
             checkpointer=checkpointer,
             store=store,
+            utility_model=utility_model,
             user_id=settings.user_id,
             recall_limit=settings.recall_limit,
+            summary_interval=settings.summary_interval,
         )
         yield
     logger.info("n-otario server stopped")

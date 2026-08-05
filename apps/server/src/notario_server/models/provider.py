@@ -16,6 +16,21 @@ def build_chat_model(settings: Settings) -> BaseChatModel:
     )
 
 
+def build_utility_model(settings: Settings) -> BaseChatModel:
+    """Build the small, fast model for background text tasks (fact extraction,
+    summarization).
+
+    These jobs read text and emit text — no tool-calling — so a lightweight model
+    fits. Runs at low temperature for stable, deterministic output. Defaults to the
+    chat model until a smaller one (e.g. gemma3:1b) is validated.
+    """
+    return ChatOllama(
+        model=settings.utility_model,
+        base_url=settings.ollama_base_url,
+        temperature=0.0,
+    )
+
+
 def build_embeddings(settings: Settings) -> Embeddings:
     """Build the embeddings model for long-term memory (local Ollama for now).
 
