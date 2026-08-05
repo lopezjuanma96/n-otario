@@ -1,6 +1,6 @@
 # n-otario — TODO / status
 
-_Last updated: Tuesday, June 9 2026._
+_Last updated: Tuesday, August 4 2026._
 
 ## Current state
 
@@ -49,13 +49,28 @@ solo personal project, adjust freely).
   isolation both work.
 - Comment: model id still to be settled — see Loose ends below.
 
-### ⬜ M2 — Memory & recall (target: ~late Jun 2026) — CURRENT
-- [ ] pgvector store + local embeddings via Ollama (e.g. `nomic-embed-text`)
-- [ ] Semantic long-term memory (user facts/prefs) read+write nodes
-- [ ] Background conversation summarizer → summaries written to the store
+### ⬜ M2 — Memory & recall (target: ~Aug 2026) — CURRENT
+- [x] pgvector store + local embeddings via Ollama (`nomic-embed-text`) (done: Aug 4 2026)
+- [x] Semantic long-term memory (user facts/prefs) read+write nodes (done: Aug 5 2026)
+- [ ] Background conversation summarizer → summaries written to the store — NEXT
 - [ ] `search_past_conversations` episodic tool
-- [ ] Tests for write/recall
+- [x] Tests for write/recall (foundation round-trip; recall/memorize units; cross-conversation
+  recall integration test — all offline) (done: Aug 5 2026)
 - Comment: LangGraph's store works alongside the checkpointer; namespace memories per user.
+- Foundation (Aug 4): `build_embeddings` provider (`models/provider.py`) + `open_store`
+  (`memory/store.py`) mirror the chat-model/checkpointer wiring — pgvector `AsyncPostgresStore`
+  for real runs, `InMemoryStore` for the offline path (`NOTARIO_STORE=memory`), vector index
+  over each item's `text` field. Opened in the app lifespan, stashed on `app.state.store`.
+- Nodes (Aug 5): `graphs/memory_nodes.py` — `recall` (pre-agent) injects the user's relevant
+  memories into the system prompt via `state["recalled"]`; `memorize` (post-agent) extracts
+  durable facts with the model and writes them to the store. Wired into `build_assistant_graph`
+  only when a `store` is passed (`store=None` = the plain M1 loop). `ws.py` now filters the
+  token stream to the `agent` node so the memorize extraction call doesn't leak to the client.
+  Single-user for now (`settings.user_id="default"`); multi-user namespacing is later.
+- **Write-node cost (revisit).** `memorize` runs a second LLM generation every turn, and it's
+  in-graph so `assistant.done` waits on it. Fine on the fast RTX 3070 Ti, but on the 8 GB
+  budget consider: extract every N turns, use a smaller/faster extractor model, or move it
+  off the hot path (ties into the M2.3 "background" summarizer work).
 
 ### ⬜ M3 — Tools & MCP (target: ~Jul 2026)
 - [ ] `langchain-mcp-adapters`; config-driven MCP registry (yaml/env)
@@ -102,9 +117,16 @@ Things to decide or tidy eventually — none block progress. Add to this list fr
 - **Test deprecation warning.** `StarletteDeprecationWarning: Using httpx with
   starlette.testclient is deprecated; install httpx2 instead` — from the test client, not
   our code. Cosmetic; tests pass. Revisit once httpx2/starlette settle. Low priority.
+- **pyright not clean (pre-existing).** As of Aug 5, `uv run pyright` reports 4 errors, all in
+  **test files untouched by M2**: `test_graph.py` and `test_ws_e2e.py` (`client.app.state` on
+  Starlette's `TestClient`). The June "verified" loop only ran ruff + pytest, so pyright was
+  never green. All M2 source + tests are pyright-clean, and `ws.py`'s old errors were fixed
+  along the way. Clean up the two test files (or relax the rule for tests) before wiring
+  pyright into CI at ~M7.
 - **CI.** Not set up. The offline suite (ruff + pytest, no GPU/model/DB) is CI-friendly —
   a GitHub Actions workflow could run it (and optionally `docker build`) on push/PR. CI
   validates the *code*; it's independent of the app running locally. Deferred to ~M7.
+- I found this new Memory thing: https://github.com/TencentCloud/TencentDB-Agent-Memory. It is apparently designed to work with coding assistants, I might try it out with an isolated Claude Code install to check how it works and if it's worth adding here.
 
 ## How to verify / run
 

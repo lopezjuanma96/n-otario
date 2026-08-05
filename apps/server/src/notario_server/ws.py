@@ -10,6 +10,7 @@ from __future__ import annotations
 from uuid import uuid4
 
 from langchain_core.messages import AIMessageChunk, HumanMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.graph.state import CompiledStateGraph
 from loguru import logger
 from starlette.websockets import WebSocket, WebSocketDisconnect
@@ -30,13 +31,21 @@ async def _stream_reply(
     websocket: WebSocket, graph: CompiledStateGraph, session_id: str, text: str
 ) -> None:
     """Run the graph for one user turn, streaming assistant tokens to the client."""
-    config = {"configurable": {"thread_id": session_id}}
-    async for chunk, _meta in graph.astream(
+    config: RunnableConfig = {"configurable": {"thread_id": session_id}}
+    async for chunk, meta in graph.astream(
         {"messages": [HumanMessage(content=text)]},
         config,
         stream_mode="messages",
     ):
-        if isinstance(chunk, AIMessageChunk) and isinstance(chunk.content, str) and chunk.content:
+        # Only the agent node's tokens are the reply; the memorize node also calls
+        # the model (fact extraction) and must not leak to the client.
+        if (
+            isinstance(meta, dict)
+            and meta.get("langgraph_node") == "agent"
+            and isinstance(chunk, AIMessageChunk)
+            and isinstance(chunk.content, str)
+            and chunk.content
+        ):
             await websocket.send_text(to_json(AssistantDelta(text=chunk.content)))
     await websocket.send_text(to_json(AssistantDone()))
 

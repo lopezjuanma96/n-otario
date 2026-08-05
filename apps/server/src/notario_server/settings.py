@@ -21,9 +21,17 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://notario:notario@localhost:5432/notario"
     ollama_base_url: str = "http://localhost:11434"
     llm_model: str = "qwen2.5:7b-instruct"
+    embed_model: str = "nomic-embed-text"
+    embed_dims: int = 768  # nomic-embed-text output size; must match embed_model.
+
+    # Single-user personal assistant for now; namespaces this user's memories.
+    user_id: str = "default"
+    recall_limit: int = 5  # max long-term memories injected into the prompt per turn.
 
     # "postgres" persists threads/memory; "memory" is ephemeral (tests, quick runs).
     checkpointer: Literal["postgres", "memory"] = "postgres"
+    # Long-term memory store; same postgres/memory split as the checkpointer.
+    store: Literal["postgres", "memory"] = "postgres"
 
     host: str = "0.0.0.0"
     port: int = 8000
