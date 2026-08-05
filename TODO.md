@@ -70,9 +70,9 @@ solo personal project, adjust freely).
   Single-user for now (`settings.user_id="default"`); multi-user namespacing is later.
 - Utility model (Aug 5): `build_utility_model` + `NOTARIO_UTILITY_MODEL` — a small/fast model
   for the background text jobs (`memorize` extraction, summarization), no tool-calling needed.
-  Defaults to the chat model; **step 3 = flip to `gemma3:1b`** (pull it, set the env var) and
-  evaluate memorize + summarizer quality together, falling back to qwen if weak. Can also try
-  `gemma3:270m` on `memorize` (the more forgiving task).
+  **Now defaults to `gemma3:1b`** — validated live against qwen on memorize + summaries (Aug 5),
+  quality holds and it's much faster, which also shrinks the hot-path cost. Set the env var to
+  the chat model to fall back.
 - Summarizer (Aug 5): `make_summarize_node` (`graphs/memory_nodes.py`) — every
   `NOTARIO_SUMMARY_INTERVAL` user turns it summarizes the conversation and **upserts one summary
   per conversation** (keyed by `thread_id`) into a separate `("summaries", user_id)` namespace,
@@ -160,7 +160,10 @@ uv run ruff check . && uv run pytest      # offline, no services needed
 # deploy: block in infra/docker-compose.yml to run models on CPU):
 cp .env.example .env
 docker compose -f infra/docker-compose.yml up -d postgres ollama
+# Models: chat (qwen), embeddings (nomic), utility/background (gemma3:1b).
 docker compose -f infra/docker-compose.yml exec ollama ollama pull qwen2.5:7b-instruct
+docker compose -f infra/docker-compose.yml exec ollama ollama pull nomic-embed-text
+docker compose -f infra/docker-compose.yml exec ollama ollama pull gemma3:1b
 docker compose -f infra/docker-compose.yml up --build server
 uv run notario-console                     # resume with --session <id>
 ```

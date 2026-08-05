@@ -22,9 +22,9 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     llm_model: str = "qwen2.5:7b-instruct"
     # Small, fast model for background text tasks (fact extraction, summarization).
-    # No tool-calling needed; defaults to the chat model until a smaller one is
-    # validated (e.g. gemma3:1b).
-    utility_model: str = "qwen2.5:7b-instruct"
+    # No tool-calling needed. gemma3:1b validated for these (Aug 5); set this to the
+    # chat model to fall back.
+    utility_model: str = "gemma3:1b"
     embed_model: str = "nomic-embed-text"
     embed_dims: int = 768  # nomic-embed-text output size; must match embed_model.
 

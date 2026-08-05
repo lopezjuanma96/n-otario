@@ -21,8 +21,8 @@ def build_utility_model(settings: Settings) -> BaseChatModel:
     summarization).
 
     These jobs read text and emit text — no tool-calling — so a lightweight model
-    fits. Runs at low temperature for stable, deterministic output. Defaults to the
-    chat model until a smaller one (e.g. gemma3:1b) is validated.
+    fits. Runs at low temperature for stable, deterministic output. Defaults to
+    gemma3:1b; set ``NOTARIO_UTILITY_MODEL`` to the chat model to fall back.
     """
     return ChatOllama(
         model=settings.utility_model,
