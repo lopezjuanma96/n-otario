@@ -81,7 +81,19 @@ solo personal project, adjust freely).
 - **Hot-path cost (revisit).** `memorize` runs every turn and `summarize` every N turns, both
   in-graph, so `assistant.done` waits on them. Fine on the fast RTX 3070 Ti; on the 8 GB budget
   the planned follow-up is to move *both* off the hot path (detached background task) — the node
-  bodies stay as-is, only the trigger wiring changes.
+  bodies stay as-is, only the trigger wiring changes. (Keep summarization every-N-turns even
+  when backgrounded — it's for session restart / episodic search, not needed in real time.)
+- **M2 improvements — summarizer v2 (future, not blocking M2):**
+  - *Incremental summaries.* Feed `summarize` the previous summary (via `store.aget`) alongside
+    the conversation and have the utility model reply with a directive — `add: <text>` (append
+    to the summary), `rewrite: <text>` (replace it), or `nothing:` (no change). Most turns then
+    emit little or no text, cutting the latency summarization adds even in the background. Needs
+    robust directive parsing (fall back to treating the whole reply as a rewrite).
+  - *Context-overflow handling.* Long conversations may exceed the utility model's context. On
+    overflow, retry dropping messages oldest→newest, and include an explicit "conversation is
+    truncated / earlier turns omitted" marker in the prompt so the model does NOT delete existing
+    summary content just because those messages fell out of context. Pairs with the incremental
+    change above (the prior summary already carries the older content forward).
 
 ### ⬜ M3 — Tools & MCP (target: ~Jul 2026)
 - [ ] `langchain-mcp-adapters`; config-driven MCP registry (yaml/env)
