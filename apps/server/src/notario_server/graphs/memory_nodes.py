@@ -23,8 +23,7 @@ from langchain_core.runnables import RunnableConfig
 from langgraph.graph import MessagesState
 from langgraph.store.base import BaseStore
 
-MEMORY_NAMESPACE = "memories"
-SUMMARY_NAMESPACE = "summaries"
+from ..memory.namespaces import MEMORY_NAMESPACE, SUMMARY_NAMESPACE
 
 _EXTRACT_PROMPT = (
     "You maintain long-term memory for a personal assistant. From the user's "

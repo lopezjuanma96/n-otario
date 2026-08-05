@@ -31,11 +31,12 @@ async def lifespan(app: FastAPI):
     model = build_chat_model(settings)
     utility_model = build_utility_model(settings)
     embeddings = build_embeddings(settings)
-    tools = build_tools(settings)
     async with (
         open_checkpointer(settings) as checkpointer,
         open_store(settings, embeddings) as store,
     ):
+        # Built here so the episodic search tool can bind the now-open store.
+        tools = build_tools(settings, store=store)
         app.state.store = store
         app.state.graph = build_assistant_graph(
             model,

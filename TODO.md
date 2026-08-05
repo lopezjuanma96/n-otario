@@ -54,7 +54,7 @@ solo personal project, adjust freely).
 - [x] Semantic long-term memory (user facts/prefs) read+write nodes (done: Aug 5 2026)
 - [x] Conversation summarizer → summaries written to the store (done: Aug 5 2026; in-graph
   every N turns, on the utility model — see notes)
-- [ ] `search_past_conversations` episodic tool — NEXT (reads the `summaries` namespace)
+- [x] `search_past_conversations` episodic tool (done: Aug 5 2026; reads the `summaries` namespace)
 - [x] Tests for write/recall (foundation round-trip; recall/memorize units; cross-conversation
   recall integration test — all offline) (done: Aug 5 2026)
 - Comment: LangGraph's store works alongside the checkpointer; namespace memories per user.
@@ -83,6 +83,15 @@ solo personal project, adjust freely).
   the planned follow-up is to move *both* off the hot path (detached background task) — the node
   bodies stay as-is, only the trigger wiring changes. (Keep summarization every-N-turns even
   when backgrounded — it's for session restart / episodic search, not needed in real time.)
+- Episodic tool (Aug 5): `search_past_conversations` (`tools/__init__.py`) — an agent-callable
+  tool that semantic-searches the `("summaries", user_id)` namespace and returns the top-3
+  relevant past-conversation summaries (empty → a clear "none found"). Added only when a store is
+  available; the namespace constants moved to `memory/namespaces.py` as the writer/reader
+  contract. Offline tests cover ranking + the empty case. **Live check (the agent actually
+  choosing to invoke it) still pending.**
+- **M2 is code-complete** — all four numbered subgoals + tests done (24 offline tests green).
+  Remaining to call it fully live-verified: confirm the agent invokes `search_past_conversations`
+  in a real session. Then M3 (Tools & MCP) is next.
 - **M2 improvements — summarizer v2 (future, not blocking M2):**
   - *Incremental summaries.* Feed `summarize` the previous summary (via `store.aget`) alongside
     the conversation and have the utility model reply with a directive — `add: <text>` (append
