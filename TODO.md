@@ -1,6 +1,6 @@
 # n-otario — TODO / status
 
-_Last updated: Tuesday, June 9 2026._
+_Last updated: Tuesday, August 4 2026._
 
 ## Current state
 
@@ -49,13 +49,19 @@ solo personal project, adjust freely).
   isolation both work.
 - Comment: model id still to be settled — see Loose ends below.
 
-### ⬜ M2 — Memory & recall (target: ~late Jun 2026) — CURRENT
-- [ ] pgvector store + local embeddings via Ollama (e.g. `nomic-embed-text`)
+### ⬜ M2 — Memory & recall (target: ~Aug 2026) — CURRENT
+- [x] pgvector store + local embeddings via Ollama (`nomic-embed-text`) (done: Aug 4 2026)
 - [ ] Semantic long-term memory (user facts/prefs) read+write nodes
 - [ ] Background conversation summarizer → summaries written to the store
 - [ ] `search_past_conversations` episodic tool
-- [ ] Tests for write/recall
+- [x] Tests for write/recall (foundation round-trip: write + semantic recall + namespace
+  isolation, offline) (done: Aug 4 2026)
 - Comment: LangGraph's store works alongside the checkpointer; namespace memories per user.
+- Foundation (Aug 4): `build_embeddings` provider (`models/provider.py`) + `open_store`
+  (`memory/store.py`) mirror the chat-model/checkpointer wiring — pgvector `AsyncPostgresStore`
+  for real runs, `InMemoryStore` for the offline path (`NOTARIO_STORE=memory`), vector index
+  over each item's `text` field. Opened in the app lifespan and stashed on `app.state.store`;
+  **no graph node reads it yet** — that's the next slice (semantic read/write nodes).
 
 ### ⬜ M3 — Tools & MCP (target: ~Jul 2026)
 - [ ] `langchain-mcp-adapters`; config-driven MCP registry (yaml/env)
@@ -102,6 +108,12 @@ Things to decide or tidy eventually — none block progress. Add to this list fr
 - **Test deprecation warning.** `StarletteDeprecationWarning: Using httpx with
   starlette.testclient is deprecated; install httpx2 instead` — from the test client, not
   our code. Cosmetic; tests pass. Revisit once httpx2/starlette settle. Low priority.
+- **pyright not clean (pre-existing).** As of Aug 4, `uv run pyright` reports a handful of
+  errors in code **untouched by M2**: `ws.py`, `test_graph.py`, and `test_ws_e2e.py` (mostly
+  `client.app.state` on Starlette's `TestClient`). The June "verified" loop only ran ruff +
+  pytest, so pyright was never green. New M2 files (`store.py`, `provider.py`, `test_store.py`)
+  are pyright-clean. Clean these up (or relax the offending rules for tests) before wiring
+  pyright into CI at ~M7.
 - **CI.** Not set up. The offline suite (ruff + pytest, no GPU/model/DB) is CI-friendly —
   a GitHub Actions workflow could run it (and optionally `docker build`) on push/PR. CI
   validates the *code*; it's independent of the app running locally. Deferred to ~M7.

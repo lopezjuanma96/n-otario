@@ -13,8 +13,8 @@ from fastapi import FastAPI, WebSocket
 from loguru import logger
 
 from .graphs import build_assistant_graph
-from .memory import open_checkpointer
-from .models import build_chat_model
+from .memory import open_checkpointer, open_store
+from .models import build_chat_model, build_embeddings
 from .settings import get_settings
 from .tools import build_tools
 from .ws import handle_connection
@@ -23,10 +23,21 @@ from .ws import handle_connection
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()
-    logger.info("starting n-otario server (checkpointer={})", settings.checkpointer)
+    logger.info(
+        "starting n-otario server (checkpointer={}, store={})",
+        settings.checkpointer,
+        settings.store,
+    )
     model = build_chat_model(settings)
+    embeddings = build_embeddings(settings)
     tools = build_tools(settings)
-    async with open_checkpointer(settings) as checkpointer:
+    async with (
+        open_checkpointer(settings) as checkpointer,
+        open_store(settings, embeddings) as store,
+    ):
+        # The long-term store is opened and stashed here; the graph nodes that
+        # read/write it are wired in the next M2 slice.
+        app.state.store = store
         app.state.graph = build_assistant_graph(
             model,
             tools,
