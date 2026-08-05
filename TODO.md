@@ -1,6 +1,6 @@
 # n-otario — TODO / status
 
-_Last updated: Tuesday, August 4 2026._
+_Last updated: Wednesday, August 5 2026._
 
 ## Current state
 
@@ -103,6 +103,23 @@ solo personal project, adjust freely).
     truncated / earlier turns omitted" marker in the prompt so the model does NOT delete existing
     summary content just because those messages fell out of context. Pairs with the incremental
     change above (the prior summary already carries the older content forward).
+
+### ⬜ M2.5 — Dev inspection endpoint (do before M3)
+
+A debugging aid promoted out of M2 live-testing: we need to *see* what the graph did per
+turn without hand-querying Postgres/logs.
+
+- [ ] Dev/debug HTTP endpoint that, for a given session, returns the full message history
+  including **tool calls + tool results**, plus the memory context at each turn — what `recall`
+  injected and what lives in the `memories` / `summaries` namespaces. So both of us can see
+  *when* a tool fired and *whether the info was present* at each response. Guard behind a dev
+  flag (e.g. `NOTARIO_DEV_ENDPOINTS`).
+- [ ] **After it exists, re-check M2 behaviour with it.** During live testing `search_past_conversations`
+  looked off: asked "te acordás de mi viaje?" the agent first said it had no record, leaked a
+  malformed `CallCheck()` as *plain text*, and only surfaced the correct Bariloche details a couple
+  of turns later. Unclear whether the tool misfired or the model just didn't act on its result.
+  Ties into the **model-choice** loose end — qwen was picked only because it was first; its
+  tool-calling may be weak. Once we can observe tool calls, compare `llama3.1:8b` / others.
 
 ### ⬜ M3 — Tools & MCP (target: ~Jul 2026)
 - [ ] `langchain-mcp-adapters`; config-driven MCP registry (yaml/env)
