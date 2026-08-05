@@ -35,14 +35,15 @@ async def lifespan(app: FastAPI):
         open_checkpointer(settings) as checkpointer,
         open_store(settings, embeddings) as store,
     ):
-        # The long-term store is opened and stashed here; the graph nodes that
-        # read/write it are wired in the next M2 slice.
         app.state.store = store
         app.state.graph = build_assistant_graph(
             model,
             tools,
             system_prompt=settings.system_prompt,
             checkpointer=checkpointer,
+            store=store,
+            user_id=settings.user_id,
+            recall_limit=settings.recall_limit,
         )
         yield
     logger.info("n-otario server stopped")

@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     embed_model: str = "nomic-embed-text"
     embed_dims: int = 768  # nomic-embed-text output size; must match embed_model.
 
+    # Single-user personal assistant for now; namespaces this user's memories.
+    user_id: str = "default"
+    recall_limit: int = 5  # max long-term memories injected into the prompt per turn.
+
     # "postgres" persists threads/memory; "memory" is ephemeral (tests, quick runs).
     checkpointer: Literal["postgres", "memory"] = "postgres"
     # Long-term memory store; same postgres/memory split as the checkpointer.
