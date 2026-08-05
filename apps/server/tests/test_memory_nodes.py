@@ -12,14 +12,18 @@ from collections.abc import Iterator
 from _fakes import EMBED_DIMS, KeywordEmbeddings
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, HumanMessage
+from langchain_core.runnables import RunnableConfig
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.graph import MessagesState
 from langgraph.store.memory import InMemoryStore
 
 from notario_server.graphs import build_assistant_graph
 from notario_server.graphs.memory_nodes import (
     MEMORY_NAMESPACE,
+    SUMMARY_NAMESPACE,
     make_memorize_node,
     make_recall_node,
+    make_summarize_node,
 )
 from notario_server.memory import open_store
 from notario_server.settings import Settings
@@ -85,6 +89,32 @@ def _turn_replies() -> Iterator[AIMessage]:
     yield AIMessage(content="NONE")
 
 
+async def test_memorize_uses_the_utility_model_when_provided() -> None:
+    async with open_store(_store_settings(), KeywordEmbeddings()) as store:
+        # The agent model must never emit a fact; only the utility model does. If
+        # the fact lands in the store, memorize routed to the utility model.
+        agent_model = GenericFakeChatModel(messages=iter([AIMessage(content="Sure!")]))
+        utility_model = GenericFakeChatModel(
+            messages=iter([AIMessage(content="- the user loves coffee")])
+        )
+        graph = build_assistant_graph(
+            agent_model,
+            tools=[],
+            system_prompt="test",
+            checkpointer=InMemorySaver(),
+            store=store,
+            utility_model=utility_model,
+        )
+
+        await graph.ainvoke(
+            {"messages": [HumanMessage(content="I love coffee")]},
+            {"configurable": {"thread_id": "t1"}},
+        )
+
+        items = await store.asearch((MEMORY_NAMESPACE, "default"))
+        assert {item.value["text"] for item in items} == {"the user loves coffee"}
+
+
 async def test_fact_learned_in_one_conversation_is_recalled_in_another() -> None:
     async with open_store(_store_settings(), KeywordEmbeddings()) as store:
         model = GenericFakeChatModel(messages=_turn_replies())
@@ -109,3 +139,61 @@ async def test_fact_learned_in_one_conversation_is_recalled_in_another() -> None
         )
 
         assert "coffee" in result["recalled"]
+
+
+async def test_summarize_node_writes_on_interval() -> None:
+    store = InMemoryStore()
+    model = GenericFakeChatModel(messages=iter([AIMessage(content="Chatted about coffee.")]))
+    summarize = make_summarize_node(store, model, "default", interval=1)
+
+    state: MessagesState = {"messages": [HumanMessage(content="hi"), AIMessage(content="hello")]}
+    await summarize(state, {"configurable": {"thread_id": "s1"}})
+
+    items = await store.asearch((SUMMARY_NAMESPACE, "default"))
+    assert len(items) == 1
+    assert items[0].key == "s1"
+    assert items[0].value == {"text": "Chatted about coffee.", "session_id": "s1"}
+
+
+async def test_summarize_node_skips_off_interval() -> None:
+    store = InMemoryStore()
+    model = GenericFakeChatModel(messages=iter([AIMessage(content="should not be stored")]))
+    summarize = make_summarize_node(store, model, "default", interval=4)
+
+    # Only one user turn, so 1 % 4 != 0 — no summary, no model call.
+    state: MessagesState = {"messages": [HumanMessage(content="hi"), AIMessage(content="hello")]}
+    out = await summarize(state, {"configurable": {"thread_id": "s1"}})
+
+    assert out == {}
+    assert await store.asearch((SUMMARY_NAMESPACE, "default")) == []
+
+
+def _summary_turn_replies() -> Iterator[AIMessage]:
+    # summary_interval=2: turn 1 skips summarize; turn 2 (2 % 2 == 0) runs it.
+    yield AIMessage(content="Hello!")  # agent, turn 1
+    yield AIMessage(content="NONE")  # memorize, turn 1
+    yield AIMessage(content="Sure thing.")  # agent, turn 2
+    yield AIMessage(content="NONE")  # memorize, turn 2
+    yield AIMessage(content="The user chatted about coffee plans.")  # summarize, turn 2
+
+
+async def test_graph_summarizes_every_interval() -> None:
+    async with open_store(_store_settings(), KeywordEmbeddings()) as store:
+        model = GenericFakeChatModel(messages=_summary_turn_replies())
+        graph = build_assistant_graph(
+            model,
+            tools=[],
+            system_prompt="test",
+            checkpointer=InMemorySaver(),
+            store=store,
+            summary_interval=2,
+        )
+        config: RunnableConfig = {"configurable": {"thread_id": "sess-1"}}
+
+        await graph.ainvoke({"messages": [HumanMessage(content="hi")]}, config)
+        await graph.ainvoke({"messages": [HumanMessage(content="tell me more")]}, config)
+
+        summaries = await store.asearch((SUMMARY_NAMESPACE, "default"))
+        assert len(summaries) == 1
+        assert summaries[0].key == "sess-1"
+        assert "coffee" in summaries[0].value["text"]

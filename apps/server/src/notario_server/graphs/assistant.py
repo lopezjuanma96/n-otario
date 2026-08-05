@@ -26,7 +26,7 @@ from langgraph.graph.state import CompiledStateGraph
 from langgraph.prebuilt import ToolNode
 from langgraph.store.base import BaseStore
 
-from .memory_nodes import make_memorize_node, make_recall_node
+from .memory_nodes import make_memorize_node, make_recall_node, make_summarize_node
 
 
 class AssistantState(MessagesState):
@@ -42,8 +42,10 @@ def build_assistant_graph(
     system_prompt: str,
     checkpointer: BaseCheckpointSaver | None = None,
     store: BaseStore | None = None,
+    utility_model: BaseChatModel | None = None,
     user_id: str = "default",
     recall_limit: int = 5,
+    summary_interval: int = 0,
 ) -> CompiledStateGraph:
     """Compile the assistant graph.
 
@@ -55,18 +57,22 @@ def build_assistant_graph(
             selects the conversation (= session).
         store: long-term memory store. When provided, ``recall``/``memorize`` nodes
             are wired in; when ``None`` the graph is the plain M1 loop.
+        utility_model: small/fast model for the ``memorize`` extraction (and later
+            summarization). Falls back to ``model`` when ``None``.
         user_id: namespace for this user's memories in the store.
         recall_limit: max memories injected into the prompt per turn.
+        summary_interval: summarize the conversation every N user turns (requires a
+            store); ``0`` disables summarization.
     """
     bound = model.bind_tools(tools) if tools else model
+    background_model = utility_model or model
 
     async def agent(state: AssistantState) -> dict:
         prompt = system_prompt
         recalled = state.get("recalled", "")
         if recalled:
             prompt = (
-                f"{system_prompt}\n\n"
-                f"Relevant things you remember about the user:\n{recalled}"
+                f"{system_prompt}\n\n" f"Relevant things you remember about the user:\n{recalled}"
             )
         messages = [SystemMessage(content=prompt), *state["messages"]]
         response = await bound.ainvoke(messages)
@@ -86,10 +92,18 @@ def build_assistant_graph(
 
     if store is not None:
         builder.add_node("recall", make_recall_node(store, user_id, recall_limit))
-        builder.add_node("memorize", make_memorize_node(store, model, user_id))
+        builder.add_node("memorize", make_memorize_node(store, background_model, user_id))
         builder.add_edge(START, "recall")
         builder.add_edge("recall", "agent")
-        builder.add_edge("memorize", END)
+        if summary_interval > 0:
+            builder.add_node(
+                "summarize",
+                make_summarize_node(store, background_model, user_id, summary_interval),
+            )
+            builder.add_edge("memorize", "summarize")
+            builder.add_edge("summarize", END)
+        else:
+            builder.add_edge("memorize", END)
     else:
         builder.add_edge(START, "agent")
 

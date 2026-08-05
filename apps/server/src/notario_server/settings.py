@@ -21,12 +21,17 @@ class Settings(BaseSettings):
     database_url: str = "postgresql://notario:notario@localhost:5432/notario"
     ollama_base_url: str = "http://localhost:11434"
     llm_model: str = "qwen2.5:7b-instruct"
+    # Small, fast model for background text tasks (fact extraction, summarization).
+    # No tool-calling needed. gemma3:1b validated for these (Aug 5); set this to the
+    # chat model to fall back.
+    utility_model: str = "gemma3:1b"
     embed_model: str = "nomic-embed-text"
     embed_dims: int = 768  # nomic-embed-text output size; must match embed_model.
 
     # Single-user personal assistant for now; namespaces this user's memories.
     user_id: str = "default"
     recall_limit: int = 5  # max long-term memories injected into the prompt per turn.
+    summary_interval: int = 4  # summarize the conversation every N user turns; 0 disables.
 
     # "postgres" persists threads/memory; "memory" is ephemeral (tests, quick runs).
     checkpointer: Literal["postgres", "memory"] = "postgres"
